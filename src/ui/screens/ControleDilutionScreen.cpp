@@ -227,7 +227,7 @@ void onArm(lv_event_t *e) {
     char mac[18];
     currentMac(mac);
     push(on, mac, ReservoirConfig::dilutionDrainRelay(), ReservoirConfig::dilutionFillRelay());
-    paintArm();
+    showHub();
     Screens::refreshControleDilution(nullptr);
 }
 
@@ -341,8 +341,11 @@ void Screens::refreshControleDilution(lv_obj_t *root) {
     char mac[18];
     char hint[40];
     currentMac(mac);
-    paintHint(autoRow_, ReservoirConfig::dilutionAuto() ? Strings::tr(Msg::DilutionOn)
-                                                        : Strings::tr(Msg::DilutionOff));
+    const bool on = ReservoirConfig::dilutionAuto();
+    paintHint(autoRow_, on ? Strings::tr(Msg::DilutionOn) : Strings::tr(Msg::DilutionOff));
+    if (autoRow_) {
+        UiKit::applySelectionStyle(autoRow_, on, false);
+    }
     relayHint(hint, sizeof(hint), mac, ReservoirConfig::dilutionDrainRelay());
     paintHint(drainRow_, hint);
     relayHint(hint, sizeof(hint), mac, ReservoirConfig::dilutionFillRelay());

@@ -317,9 +317,9 @@ void ReservoirConfig::adoptLoopFromMaster(const LoopMirror& in) {
     }
     pushAutoFlags_ = false;
     save();
-    Serial.printf("[HMI LOOP] web Aec=%.0f Aph=%.0f cons=%d/%d auto=%d/%d\n",
+    Serial.printf("[HMI LOOP] web Aec=%.0f Aph=%.0f cons=%d/%d auto=%d/%d dil=%d d=%d f=%d\n",
                   maxStepEc_, maxStepPh_, consumoDiario_ ? 1 : 0, consumoPh24h_ ? 1 : 0,
-                  autoEc_ ? 1 : 0, autoPh_ ? 1 : 0);
+                  autoEc_ ? 1 : 0, autoPh_ ? 1 : 0, dilAuto_ ? 1 : 0, dilDrainR_, dilFillR_);
 }
 
 bool ReservoirConfig::takeAutoPush() {

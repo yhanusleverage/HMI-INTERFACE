@@ -598,7 +598,8 @@ static void handleLine(const char *line) {
         }
         if (doc.containsKey("dilAuto")) {
             in.hasDilution = true;
-            in.dilAuto = doc["dilAuto"] | false;
+            const JsonVariantConst flag = doc["dilAuto"];
+            in.dilAuto = flag.is<bool>() ? flag.as<bool>() : flag.as<int>() != 0;
         }
         if (doc.containsKey("dilDrainMac")) {
             in.hasDilDrainMac = true;
