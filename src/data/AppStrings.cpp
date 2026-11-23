@@ -331,6 +331,16 @@ const char *const kEs[] = {
     "Independiente",
     "Dosa pH y EC sin mirar el nivel.",
     "El nucleo carga los datos de la web",
+    "Dilucion",
+    "Drena y repone por Atlas",
+    "Auto dilucion",
+    "encendida",
+    "apagada",
+    "Drenaje",
+    "Reposicion",
+    "sin rele",
+    "Activar dilucion",
+    "Desactivar dilucion",
 };
 
 const char *const kEn[] = {
@@ -661,6 +671,16 @@ const char *const kEn[] = {
     "Independent",
     "Doses pH and EC without the level.",
     "The core is loading web data",
+    "Dilution",
+    "Drains and refills via Atlas",
+    "Auto dilution",
+    "on",
+    "off",
+    "Drain",
+    "Refill",
+    "no relay",
+    "Enable dilution",
+    "Disable dilution",
 };
 
 const char *const kPt[] = {
@@ -991,6 +1011,16 @@ const char *const kPt[] = {
     "Independente",
     "Dosa pH e EC sem olhar o nivel.",
     "O nucleo esta carregando os dados da web",
+    "Diluicao",
+    "Drena e repoe pelo Atlas",
+    "Auto diluicao",
+    "ligada",
+    "apagada",
+    "Dreno",
+    "Reposicao",
+    "sem rele",
+    "Ativar diluicao",
+    "Desativar diluicao",
 };
 
 static_assert(sizeof(kEs) / sizeof(kEs[0]) == static_cast<size_t>(Msg::Count), "ES table size");

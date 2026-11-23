@@ -132,6 +132,8 @@ lv_obj_t *build(ScreenId id, ParamId param, DoseChannel dose) {
         return Screens::createControle(contentHost);
     case ScreenId::ControleAuto:
         return Screens::createControleAuto(contentHost);
+    case ScreenId::ControleDilution:
+        return Screens::createControleDilution(contentHost);
     case ScreenId::ControleMode:
         return Screens::createControleMode(contentHost);
     case ScreenId::Units:
@@ -270,6 +272,9 @@ void refreshActive() {
         break;
     case ScreenId::ControleAuto:
         Screens::refreshControleAuto(active);
+        break;
+    case ScreenId::ControleDilution:
+        Screens::refreshControleDilution(active);
         break;
     case ScreenId::ControleMode:
         Screens::refreshControleMode(active);

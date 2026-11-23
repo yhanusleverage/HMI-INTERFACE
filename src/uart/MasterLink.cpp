@@ -596,6 +596,28 @@ static void handleLine(const char *line) {
             in.hasAutoPh = true;
             in.autoPh = doc["autoPh"] | false;
         }
+        if (doc.containsKey("dilAuto")) {
+            in.hasDilution = true;
+            in.dilAuto = doc["dilAuto"] | false;
+        }
+        if (doc.containsKey("dilDrainMac")) {
+            in.hasDilDrainMac = true;
+            const char *mac = doc["dilDrainMac"] | "";
+            strncpy(in.dilDrainMac, mac, sizeof(in.dilDrainMac) - 1);
+        }
+        if (doc.containsKey("dilDrainR")) {
+            in.hasDilDrainR = true;
+            in.dilDrainR = doc["dilDrainR"] | -1;
+        }
+        if (doc.containsKey("dilFillMac")) {
+            in.hasDilFillMac = true;
+            const char *mac = doc["dilFillMac"] | "";
+            strncpy(in.dilFillMac, mac, sizeof(in.dilFillMac) - 1);
+        }
+        if (doc.containsKey("dilFillR")) {
+            in.hasDilFillR = true;
+            in.dilFillR = doc["dilFillR"] | -1;
+        }
         if (doc.containsKey("ecLo") && doc.containsKey("ecHi")) {
             NutrientConfig::adoptBand(true, doc["ecLo"], doc["ecHi"]);
         }
@@ -1045,6 +1067,13 @@ void MasterLink::sendLoopControl() {
     if (ReservoirConfig::takeAutoPush()) {
         doc["autoEc"] = ReservoirConfig::autoEcEnabled();
         doc["autoPh"] = ReservoirConfig::autoPhEnabled();
+    }
+    if (ReservoirConfig::takeDilutionPush()) {
+        doc["dilAuto"] = ReservoirConfig::dilutionAuto();
+        doc["dilDrainMac"] = ReservoirConfig::dilutionDrainMac();
+        doc["dilDrainR"] = ReservoirConfig::dilutionDrainRelay();
+        doc["dilFillMac"] = ReservoirConfig::dilutionFillMac();
+        doc["dilFillR"] = ReservoirConfig::dilutionFillRelay();
     }
     doc["maxStepEc"] = ReservoirConfig::maxStepEc() / 100.0f;
     doc["maxStepPh"] = ReservoirConfig::maxStepPh() / 100.0f;

@@ -3,6 +3,7 @@
 #include "Config.h"
 #include <Arduino.h>
 #include <Preferences.h>
+#include <cstring>
 
 namespace {
 
@@ -29,6 +30,24 @@ bool consumoDiario_ = false;
 bool consumoPh24h_ = false;
 bool batchEdit_ = false;
 bool pushAutoFlags_ = false;
+bool dilAuto_ = false;
+char dilDrainMac_[18] = {};
+int dilDrainR_ = -1;
+char dilFillMac_[18] = {};
+int dilFillR_ = -1;
+bool pushDilution_ = false;
+
+void copyMac(char *dst, const char *src) {
+    if (!dst) {
+        return;
+    }
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    strncpy(dst, src, 17);
+    dst[17] = '\0';
+}
 
 float clampf(float v, float lo, float hi) {
     if (v < lo) {
@@ -273,6 +292,26 @@ void ReservoirConfig::adoptLoopFromMaster(const LoopMirror& in) {
     takeBool(consumoPh24h_, in.hasConsumoPh, in.consumoPh);
     takeBool(autoEc_, in.hasAutoEc, in.autoEc);
     takeBool(autoPh_, in.hasAutoPh, in.autoPh);
+    if (in.hasDilution && dilAuto_ != in.dilAuto) {
+        dilAuto_ = in.dilAuto;
+        changed = true;
+    }
+    if (in.hasDilDrainMac && strncmp(dilDrainMac_, in.dilDrainMac, 18) != 0) {
+        copyMac(dilDrainMac_, in.dilDrainMac);
+        changed = true;
+    }
+    if (in.hasDilDrainR && dilDrainR_ != in.dilDrainR) {
+        dilDrainR_ = in.dilDrainR;
+        changed = true;
+    }
+    if (in.hasDilFillMac && strncmp(dilFillMac_, in.dilFillMac, 18) != 0) {
+        copyMac(dilFillMac_, in.dilFillMac);
+        changed = true;
+    }
+    if (in.hasDilFillR && dilFillR_ != in.dilFillR) {
+        dilFillR_ = in.dilFillR;
+        changed = true;
+    }
     if (!changed) {
         return;
     }
@@ -286,6 +325,29 @@ void ReservoirConfig::adoptLoopFromMaster(const LoopMirror& in) {
 bool ReservoirConfig::takeAutoPush() {
     const bool push = pushAutoFlags_;
     pushAutoFlags_ = false;
+    return push;
+}
+
+bool ReservoirConfig::dilutionAuto() { return dilAuto_; }
+const char *ReservoirConfig::dilutionDrainMac() { return dilDrainMac_; }
+int ReservoirConfig::dilutionDrainRelay() { return dilDrainR_; }
+const char *ReservoirConfig::dilutionFillMac() { return dilFillMac_; }
+int ReservoirConfig::dilutionFillRelay() { return dilFillR_; }
+
+void ReservoirConfig::setDilution(bool on, const char *drainMac, int drainRelay, const char *fillMac,
+                                  int fillRelay) {
+    dilAuto_ = on;
+    copyMac(dilDrainMac_, drainMac);
+    dilDrainR_ = drainRelay;
+    copyMac(dilFillMac_, fillMac);
+    dilFillR_ = fillRelay;
+    pushDilution_ = true;
+    syncToMaster();
+}
+
+bool ReservoirConfig::takeDilutionPush() {
+    const bool push = pushDilution_;
+    pushDilution_ = false;
     return push;
 }
 void ReservoirConfig::setMaxStepEc(float pct) {

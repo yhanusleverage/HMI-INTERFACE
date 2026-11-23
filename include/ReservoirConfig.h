@@ -82,10 +82,28 @@ struct LoopMirror {
     bool autoEc = false;
     bool hasAutoPh = false;
     bool autoPh = false;
+    bool hasDilution = false;
+    bool dilAuto = false;
+    bool hasDilDrainMac = false;
+    char dilDrainMac[18] = {};
+    bool hasDilDrainR = false;
+    int dilDrainR = -1;
+    bool hasDilFillMac = false;
+    char dilFillMac[18] = {};
+    bool hasDilFillR = false;
+    int dilFillR = -1;
 };
 void adoptLoopFromMaster(const LoopMirror& in);
 /** true una vez tras un toque local de Auto EC o Auto pH. */
 bool takeAutoPush();
+bool dilutionAuto();
+const char *dilutionDrainMac();
+int dilutionDrainRelay();
+const char *dilutionFillMac();
+int dilutionFillRelay();
+/** Toque local. El siguiente loop_control lleva la dilución al core. */
+void setDilution(bool on, const char *drainMac, int drainRelay, const char *fillMac, int fillRelay);
+bool takeDilutionPush();
 void setMaxStepEc(float pct);
 void setMaxStepPh(float pct);
 void setDosingConstEc(float v);

@@ -335,6 +335,16 @@ enum class Msg : uint16_t {
     ModeIndep,
     ModeIndepBody,
     WebLoadBody,
+    DilutionTitle,
+    DilutionHint,
+    DilutionAuto,
+    DilutionOn,
+    DilutionOff,
+    DilutionDrain,
+    DilutionFill,
+    DilutionNone,
+    DilutionArmOn,
+    DilutionArmOff,
     Count
 };
 
