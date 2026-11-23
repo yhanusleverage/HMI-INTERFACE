@@ -293,6 +293,7 @@ void onKbDone(lv_event_t *e) {
         const char *txt = lv_textarea_get_text(editTa_);
         if (txt && txt[0]) {
             applyField(editingField_, static_cast<float>(atof(txt)));
+            draftDirty_ = true;
         }
     }
     hideNumericKb();
@@ -435,6 +436,7 @@ void onMinus(lv_event_t *e) {
     default:
         break;
     }
+    draftDirty_ = true;
     refreshNums();
 }
 
@@ -459,6 +461,7 @@ void onPlus(lv_event_t *e) {
     default:
         break;
     }
+    draftDirty_ = true;
     refreshNums();
 }
 
