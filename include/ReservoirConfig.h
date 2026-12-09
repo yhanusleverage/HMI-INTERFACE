@@ -92,6 +92,10 @@ struct LoopMirror {
     char dilFillMac[18] = {};
     bool hasDilFillR = false;
     int dilFillR = -1;
+    bool hasDilDrainX = false;
+    int dilDrainX[3] = {-1, -1, -1};
+    bool hasDilFillX = false;
+    int dilFillX[3] = {-1, -1, -1};
 };
 void adoptLoopFromMaster(const LoopMirror& in);
 /** true una vez tras un toque local de Auto EC o Auto pH. */
@@ -101,6 +105,11 @@ const char *dilutionDrainMac();
 int dilutionDrainRelay();
 const char *dilutionFillMac();
 int dilutionFillRelay();
+int dilutionDrainExtra(int index);
+int dilutionFillExtra(int index);
+int dilutionExtraCount(bool drain);
+/** Relés extra del mismo Atlas. No sincroniza; el setDilution siguiente sí. */
+void setDilutionExtras(const int drainExtra[3], const int fillExtra[3]);
 /** Toque local. El siguiente loop_control lleva la dilución al core. */
 void setDilution(bool on, const char *drainMac, int drainRelay, const char *fillMac, int fillRelay);
 bool takeDilutionPush();

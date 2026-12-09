@@ -35,6 +35,8 @@ char dilDrainMac_[18] = {};
 int dilDrainR_ = -1;
 char dilFillMac_[18] = {};
 int dilFillR_ = -1;
+int dilDrainX_[3] = {-1, -1, -1};
+int dilFillX_[3] = {-1, -1, -1};
 bool pushDilution_ = false;
 
 void copyMac(char *dst, const char *src) {
@@ -312,6 +314,27 @@ void ReservoirConfig::adoptLoopFromMaster(const LoopMirror& in) {
         dilFillR_ = in.dilFillR;
         changed = true;
     }
+    auto takeExtras = [&](bool has, const int *src, int *dst) {
+        if (!has) {
+            return;
+        }
+        bool differ = false;
+        for (int i = 0; i < 3; ++i) {
+            if (dst[i] != src[i]) {
+                differ = true;
+                break;
+            }
+        }
+        if (!differ) {
+            return;
+        }
+        for (int i = 0; i < 3; ++i) {
+            dst[i] = src[i];
+        }
+        changed = true;
+    };
+    takeExtras(in.hasDilDrainX, in.dilDrainX, dilDrainX_);
+    takeExtras(in.hasDilFillX, in.dilFillX, dilFillX_);
     if (!changed) {
         return;
     }
@@ -333,6 +356,40 @@ const char *ReservoirConfig::dilutionDrainMac() { return dilDrainMac_; }
 int ReservoirConfig::dilutionDrainRelay() { return dilDrainR_; }
 const char *ReservoirConfig::dilutionFillMac() { return dilFillMac_; }
 int ReservoirConfig::dilutionFillRelay() { return dilFillR_; }
+
+int ReservoirConfig::dilutionDrainExtra(int index) {
+    if (index < 0 || index > 2) {
+        return -1;
+    }
+    return dilDrainX_[index];
+}
+
+int ReservoirConfig::dilutionFillExtra(int index) {
+    if (index < 0 || index > 2) {
+        return -1;
+    }
+    return dilFillX_[index];
+}
+
+int ReservoirConfig::dilutionExtraCount(bool drain) {
+    const int *src = drain ? dilDrainX_ : dilFillX_;
+    int n = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (src[i] >= 0 && src[i] <= 7) {
+            n++;
+        }
+    }
+    return n;
+}
+
+void ReservoirConfig::setDilutionExtras(const int drainExtra[3], const int fillExtra[3]) {
+    for (int i = 0; i < 3; ++i) {
+        const int d = drainExtra ? drainExtra[i] : -1;
+        const int f = fillExtra ? fillExtra[i] : -1;
+        dilDrainX_[i] = (d >= 0 && d <= 7) ? d : -1;
+        dilFillX_[i] = (f >= 0 && f <= 7) ? f : -1;
+    }
+}
 
 void ReservoirConfig::setDilution(bool on, const char *drainMac, int drainRelay, const char *fillMac,
                                   int fillRelay) {

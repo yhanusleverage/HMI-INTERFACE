@@ -6,6 +6,7 @@
 #include "NutrientConfig.h"
 #include "PumpConfig.h"
 #include "DoseChannel.h"
+#include "Screens.h"
 #include "ReservoirConfig.h"
 #include "SlaveInventory.h"
 #include "Config.h"
@@ -306,6 +307,12 @@ static void fillRuleView(JsonDocument &doc, MasterLink::RuleView &view) {
     copyField(view.level, sizeof(view.level), doc["level"] | "");
     for (uint8_t i = 0; i < 4; ++i) {
         view.relays[i] = -1;
+        view.whileOn[i] = true;
+        view.arriveOn[i] = false;
+        for (uint8_t m = 0; m < 3; ++m) {
+            view.mateWhile[i][m] = true;
+            view.mateArrive[i][m] = false;
+        }
     }
     JsonArray steps = doc["steps"].as<JsonArray>();
     uint8_t n = 0;
@@ -331,6 +338,33 @@ static void fillRuleView(JsonDocument &doc, MasterLink::RuleView &view) {
             view.relays[r] = slot["r"] | -1;
             copyField(view.macs[r], sizeof(view.macs[r]), slot["mac"] | "");
             copyField(view.untils[r], sizeof(view.untils[r]), slot["until"] | "");
+            if (!slot["w"].isNull()) {
+                view.whileOn[r] = (slot["w"] | 1) != 0;
+            }
+            if (!slot["a"].isNull()) {
+                view.arriveOn[r] = (slot["a"] | 0) != 0;
+            }
+            JsonArray mates = slot["mates"].as<JsonArray>();
+            JsonArray mateWait = slot["mw"].as<JsonArray>();
+            JsonArray mateArrive = slot["ma"].as<JsonArray>();
+            if (!mates.isNull()) {
+                uint8_t src = 0;
+                for (JsonVariant mate : mates) {
+                    if (view.mateCount[r] >= 3) {
+                        break;
+                    }
+                    const int mr = mate.as<int>();
+                    const bool waitOn = mateWait.isNull() || src >= mateWait.size() || (mateWait[src] | 1) != 0;
+                    const bool arriveOn = !mateArrive.isNull() && src < mateArrive.size() && (mateArrive[src] | 0) != 0;
+                    ++src;
+                    if (mr < 0 || mr > 7) {
+                        continue;
+                    }
+                    view.mateWhile[r][view.mateCount[r]] = waitOn;
+                    view.mateArrive[r][view.mateCount[r]] = arriveOn;
+                    view.mates[r][view.mateCount[r]++] = mr;
+                }
+            }
             ++r;
         }
     }
@@ -619,6 +653,29 @@ static void handleLine(const char *line) {
             in.hasDilFillR = true;
             in.dilFillR = doc["dilFillR"] | -1;
         }
+        auto takeExtras = [](JsonArrayConst arr, int *dst) {
+            for (int i = 0; i < 3; ++i) {
+                dst[i] = -1;
+            }
+            int n = 0;
+            for (JsonVariantConst v : arr) {
+                if (n >= 3) {
+                    break;
+                }
+                const int r = v.as<int>();
+                if (r >= 0 && r <= 7) {
+                    dst[n++] = r;
+                }
+            }
+        };
+        if (doc.containsKey("dilDrainX") && doc["dilDrainX"].is<JsonArray>()) {
+            in.hasDilDrainX = true;
+            takeExtras(doc["dilDrainX"].as<JsonArrayConst>(), in.dilDrainX);
+        }
+        if (doc.containsKey("dilFillX") && doc["dilFillX"].is<JsonArray>()) {
+            in.hasDilFillX = true;
+            takeExtras(doc["dilFillX"].as<JsonArrayConst>(), in.dilFillX);
+        }
         if (doc.containsKey("ecLo") && doc.containsKey("ecHi")) {
             NutrientConfig::adoptBand(true, doc["ecLo"], doc["ecHi"]);
         }
@@ -626,6 +683,25 @@ static void handleLine(const char *line) {
             NutrientConfig::adoptBand(false, doc["phLo"], doc["phHi"]);
         }
         ReservoirConfig::adoptLoopFromMaster(in);
+        markLinkAlive();
+        return;
+    }
+    if (strcmp(t, "pump_qty") == 0) {
+        JsonArray pumps = doc["pumps"].as<JsonArray>();
+        uint8_t n = 0;
+        for (JsonObject p : pumps) {
+            // Wire 1..6 (igual que plant_cfg)
+            const int relay = p["relay"] | 0;
+            DoseChannel ch;
+            if (!tryDoseFromRelayNumber(static_cast<uint8_t>(relay), &ch)) {
+                continue;
+            }
+            const float totalMl = p["totalMl"] | 0.0f;
+            PumpConfig::setTotalMl(ch, totalMl);
+            ++n;
+        }
+        Screens::refreshPumpQuantity(nullptr);
+        Serial.printf("[UART] pump_qty n=%u\n", static_cast<unsigned>(n));
         markLinkAlive();
         return;
     }
@@ -1075,6 +1151,18 @@ void MasterLink::sendLoopControl() {
         doc["dilDrainR"] = ReservoirConfig::dilutionDrainRelay();
         doc["dilFillMac"] = ReservoirConfig::dilutionFillMac();
         doc["dilFillR"] = ReservoirConfig::dilutionFillRelay();
+        JsonArray drainX = doc["dilDrainX"].to<JsonArray>();
+        JsonArray fillX = doc["dilFillX"].to<JsonArray>();
+        for (int i = 0; i < 3; ++i) {
+            const int d = ReservoirConfig::dilutionDrainExtra(i);
+            const int f = ReservoirConfig::dilutionFillExtra(i);
+            if (d >= 0 && d <= 7) {
+                drainX.add(d);
+            }
+            if (f >= 0 && f <= 7) {
+                fillX.add(f);
+            }
+        }
     }
     doc["maxStepEc"] = ReservoirConfig::maxStepEc() / 100.0f;
     doc["maxStepPh"] = ReservoirConfig::maxStepPh() / 100.0f;
@@ -1323,7 +1411,13 @@ void MasterLink::setRelayDisplayName(const char *mac, uint8_t relay, const char 
 }
 
 void MasterLink::sendRuleCreate(const char *name, const char *mac, uint8_t relay, const char *until,
-                                int relay2, const char *until2, const char *id) {
+                                int relay2, const char *until2, const char *id,
+                                const uint8_t *extra, uint8_t extraN,
+                                const uint8_t *extra2, uint8_t extra2N,
+                                int whileOn, int arriveOn,
+                                const uint8_t *extraWhile, const uint8_t *extraArrive,
+                                int whileOn2, int arriveOn2,
+                                const uint8_t *extraWhile2, const uint8_t *extraArrive2) {
     JsonDocument doc;
     doc["t"] = "cmd";
     doc["action"] = "rule_create";
@@ -1331,9 +1425,37 @@ void MasterLink::sendRuleCreate(const char *name, const char *mac, uint8_t relay
     doc["mac"] = mac ? mac : "";
     doc["relay"] = relay;
     doc["until"] = until ? until : "";
+    doc["w"] = whileOn ? 1 : 0;
+    doc["a"] = arriveOn ? 1 : 0;
+    if (extra && extraN > 0) {
+        JsonArray mates = doc["extra"].to<JsonArray>();
+        JsonArray wait = doc["extraW"].to<JsonArray>();
+        JsonArray arrive = doc["extraA"].to<JsonArray>();
+        for (uint8_t i = 0; i < extraN && i < 3; ++i) {
+            if (extra[i] <= 7) {
+                mates.add(extra[i]);
+                wait.add(extraWhile && extraWhile[i] ? 1 : 0);
+                arrive.add(extraArrive && extraArrive[i] ? 1 : 0);
+            }
+        }
+    }
     if (relay2 >= 0 && until2 && until2[0]) {
         doc["relay2"] = relay2;
         doc["until2"] = until2;
+        doc["w2"] = whileOn2 ? 1 : 0;
+        doc["a2"] = arriveOn2 ? 1 : 0;
+        if (extra2 && extra2N > 0) {
+            JsonArray mates = doc["extra2"].to<JsonArray>();
+            JsonArray wait = doc["extraW2"].to<JsonArray>();
+            JsonArray arrive = doc["extraA2"].to<JsonArray>();
+            for (uint8_t i = 0; i < extra2N && i < 3; ++i) {
+                if (extra2[i] <= 7) {
+                    mates.add(extra2[i]);
+                    wait.add(extraWhile2 && extraWhile2[i] ? 1 : 0);
+                    arrive.add(extraArrive2 && extraArrive2[i] ? 1 : 0);
+                }
+            }
+        }
     }
     if (id && id[0]) {
         doc["id"] = id;

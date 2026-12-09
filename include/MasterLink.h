@@ -109,7 +109,13 @@ void sendRuleSet(const char *ruleId, bool enabled);
 void sendRuleDelete(const char *ruleId);
 /** until: vazio|baixo|medio|medio_alto|alto. id vacío crea; con id, actualiza esa regla. */
 void sendRuleCreate(const char *name, const char *mac, uint8_t relay, const char *until,
-                    int relay2 = -1, const char *until2 = nullptr, const char *id = nullptr);
+                    int relay2 = -1, const char *until2 = nullptr, const char *id = nullptr,
+                    const uint8_t *extra = nullptr, uint8_t extraN = 0,
+                    const uint8_t *extra2 = nullptr, uint8_t extra2N = 0,
+                    int whileOn = 1, int arriveOn = 0,
+                    const uint8_t *extraWhile = nullptr, const uint8_t *extraArrive = nullptr,
+                    int whileOn2 = 1, int arriveOn2 = 0,
+                    const uint8_t *extraWhile2 = nullptr, const uint8_t *extraArrive2 = nullptr);
 /** Pide al Master guardar el nombre del relé Atlas en Supabase. */
 void sendRelayRename(const char *mac, uint8_t relay, const char *name);
 /** Actualiza el catálogo en RAM para que Atlas muestre el nombre al volver. */
@@ -125,6 +131,14 @@ struct RuleView {
     char macs[4][18];
     char untils[4][16];
     int relays[4];
+    /** Relés extra del mismo paso (índice 0-7). mateCount es cuántos hay. */
+    int mates[4][3];
+    uint8_t mateCount[4];
+    /** 1 = ON mientras espera / al llegar. Ausente en el cable = espera ON, llegada OFF. */
+    bool whileOn[4];
+    bool arriveOn[4];
+    bool mateWhile[4][3];
+    bool mateArrive[4][3];
     uint8_t stepCount;
 };
 

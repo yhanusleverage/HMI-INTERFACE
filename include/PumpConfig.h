@@ -33,6 +33,8 @@ void formatFlowHint(DoseChannel ch, char *buf, size_t n);
 
 float totalMl(DoseChannel ch);
 void addDispensed(DoseChannel ch, float ml);
+/** Valor absoluto desde Master/cloud (paridad web pump_quantity). */
+void setTotalMl(DoseChannel ch, float ml);
 void resetTotal(DoseChannel ch);
 }
 

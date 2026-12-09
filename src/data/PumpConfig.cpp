@@ -3,6 +3,7 @@
 #include "NutrientConfig.h"
 #include "AppStrings.h"
 #include <Preferences.h>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -178,6 +179,18 @@ void PumpConfig::addDispensed(DoseChannel ch, float ml) {
         return;
     }
     totalMl_[ix] = clampf(totalMl_[ix] + ml, 0.0f, 1.0e7f);
+    save();
+}
+
+void PumpConfig::setTotalMl(DoseChannel ch, float ml) {
+    const uint8_t ix = static_cast<uint8_t>(ch);
+    if (ix >= PUMP_RELAY_COUNT) {
+        return;
+    }
+    if (!(ml >= 0.0f) || !isfinite(ml)) {
+        ml = 0.0f;
+    }
+    totalMl_[ix] = clampf(ml, 0.0f, 1.0e7f);
     save();
 }
 
