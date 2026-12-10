@@ -194,6 +194,8 @@ float ReservoirConfig::maxStepPh() { return maxStepPh_; }
 float ReservoirConfig::dosingConstEc() { return dosingConstEc_; }
 float ReservoirConfig::dosingConstPh() { return dosingConstPh_; }
 bool ReservoirConfig::dosingArmed() { return dosingArmed_; }
+bool ReservoirConfig::autoEcLive() { return dosingArmed_ && autoEc_; }
+bool ReservoirConfig::autoPhLive() { return dosingArmed_ && autoPh_; }
 bool ReservoirConfig::autoUiLocked() { return autoUiLocked_; }
 bool ReservoirConfig::consumoDiarioEnabled() { return consumoDiario_; }
 bool ReservoirConfig::consumoPh24hEnabled() { return consumoPh24h_; }
@@ -425,6 +427,8 @@ void ReservoirConfig::setDosingConstPh(float v) {
 }
 void ReservoirConfig::setDosingArmed(bool on) {
     dosingArmed_ = on;
+    /* Reenviar prefs con el candado para que Master publique ON efectivo a la web. */
+    pushAutoFlags_ = true;
     persistAndSync();
 }
 void ReservoirConfig::setAutoUiLocked(bool on) {

@@ -1143,7 +1143,7 @@ lv_coord_t placeStepFields(lv_obj_t *parent, lv_coord_t y, uint8_t step) {
     lv_obj_t *plus = UiKit::makeSecondaryButton(parent, "+", plusW, h, onIgnore);
     lv_obj_set_pos(plus, x + usedValve + gap, y);
     if (lv_obj_t *plusLbl = lv_obj_get_child(plus, 0)) {
-        lv_obj_set_style_text_font(plusLbl, &lv_font_montserrat_32, 0);
+        lv_obj_set_style_text_font(plusLbl, &lv_font_montserrat_36, 0);
     }
     lv_obj_remove_event_cb(plus, onIgnore);
     lv_obj_add_event_cb(plus, onAddMate, LV_EVENT_CLICKED,
@@ -1605,6 +1605,9 @@ lv_obj_t *Screens::createRulesHub(lv_obj_t *parent) {
     titleLbl_ = UiKit::styleHeader(root, "Reglas", onBack, 64);
 
     plusBtn_ = cornerButton(root, "+", onNew);
+    if (lv_obj_t *plusLbl = lv_obj_get_child(plusBtn_, 0)) {
+        lv_obj_set_style_text_font(plusLbl, &lv_font_montserrat_36, 0);
+    }
     gearBtn_ = cornerButton(root, LV_SYMBOL_SETTINGS, onGear);
     lv_obj_add_flag(gearBtn_, LV_OBJ_FLAG_HIDDEN);
 

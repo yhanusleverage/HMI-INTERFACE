@@ -332,6 +332,31 @@ void paintToggle(lv_obj_t *onBtn, lv_obj_t *offBtn, bool on) {
     }
 }
 
+/** Pref ON + candado abajo → no se considera activo (borde accent, sin relleno). */
+void paintAutoChannel(lv_obj_t *onBtn, lv_obj_t *offBtn, bool pref, bool armed) {
+    if (!onBtn || !offBtn) {
+        return;
+    }
+    const bool live = pref && armed;
+    if (live || !pref) {
+        lv_obj_set_style_border_width(onBtn, 0, 0);
+        paintToggle(onBtn, offBtn, pref);
+        return;
+    }
+    lv_obj_set_style_bg_color(onBtn, AppTheme::surfaceAlt(), 0);
+    lv_obj_set_style_border_color(onBtn, AppTheme::accent(), 0);
+    lv_obj_set_style_border_width(onBtn, 2, 0);
+    lv_obj_set_style_bg_color(offBtn, AppTheme::surfaceAlt(), 0);
+    lv_obj_t *onLbl = lv_obj_get_child(onBtn, 0);
+    lv_obj_t *offLbl = lv_obj_get_child(offBtn, 0);
+    if (onLbl) {
+        lv_obj_set_style_text_color(onLbl, AppTheme::accent(), 0);
+    }
+    if (offLbl) {
+        lv_obj_set_style_text_color(offLbl, AppTheme::muted(), 0);
+    }
+}
+
 void paintLock() {
     if (!lockSwitchBtn || !lockSwitchLbl) {
         return;
@@ -406,8 +431,8 @@ void applyLockUi() {
 }
 
 void refreshToggles() {
-    paintToggle(btnEcOn, btnEcOff, draft_.autoEc);
-    paintToggle(btnPhOn, btnPhOff, draft_.autoPh);
+    paintAutoChannel(btnEcOn, btnEcOff, draft_.autoEc, draft_.armed);
+    paintAutoChannel(btnPhOn, btnPhOff, draft_.autoPh, draft_.armed);
     paintToggle(btnConsOn, btnConsOff, draft_.consumoDiario);
     paintToggle(btnConsPhOn, btnConsPhOff, draft_.consumoPh24h);
     paintLock();

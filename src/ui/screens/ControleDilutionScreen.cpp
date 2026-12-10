@@ -18,19 +18,24 @@ lv_obj_t *hubHost_ = nullptr;
 lv_obj_t *armHost_ = nullptr;
 lv_obj_t *armOnRow_ = nullptr;
 lv_obj_t *armOffRow_ = nullptr;
+lv_obj_t *sideHost_ = nullptr;
+lv_obj_t *sideTitle_ = nullptr;
+lv_obj_t *primaryBtn_ = nullptr;
+lv_obj_t *primaryLbl_ = nullptr;
+lv_obj_t *extraBtn_[3] = {};
+lv_obj_t *extraLbl_[3] = {};
+lv_obj_t *plusBtn_ = nullptr;
 lv_obj_t *pickHost_ = nullptr;
 lv_obj_t *autoRow_ = nullptr;
 lv_obj_t *drainRow_ = nullptr;
 lv_obj_t *fillRow_ = nullptr;
-lv_obj_t *drainMateRow_[3] = {};
-lv_obj_t *fillMateRow_[3] = {};
-lv_obj_t *drainPlus_ = nullptr;
-lv_obj_t *fillPlus_ = nullptr;
 lv_obj_t *optRows_[9] = {};
 lv_obj_t *saveBtn_ = nullptr;
 bool pickingDrain_ = false;
 bool picking_ = false;
 bool arming_ = false;
+bool inside_ = false;
+bool sideDrain_ = true;
 int draftRelay_ = -1;
 /** 0 dreno, 1 llenado, 2 extra dreno, 3 extra llenado. */
 int pickKind_ = 0;
@@ -197,11 +202,15 @@ void paintArm() {
 void showHub() {
     picking_ = false;
     arming_ = false;
+    inside_ = false;
     if (hubHost_) {
         lv_obj_clear_flag(hubHost_, LV_OBJ_FLAG_HIDDEN);
     }
     if (armHost_) {
         lv_obj_add_flag(armHost_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (sideHost_) {
+        lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
     }
     if (pickHost_) {
         lv_obj_add_flag(pickHost_, LV_OBJ_FLAG_HIDDEN);
@@ -217,6 +226,9 @@ void showArm() {
     if (hubHost_) {
         lv_obj_add_flag(hubHost_, LV_OBJ_FLAG_HIDDEN);
     }
+    if (sideHost_) {
+        lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
+    }
     if (pickHost_) {
         lv_obj_add_flag(pickHost_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -227,6 +239,29 @@ void showArm() {
         lv_obj_clear_flag(armHost_, LV_OBJ_FLAG_HIDDEN);
     }
     paintArm();
+}
+
+void showSide(bool drain) {
+    picking_ = false;
+    arming_ = false;
+    inside_ = true;
+    sideDrain_ = drain;
+    pickingDrain_ = drain;
+    if (hubHost_) {
+        lv_obj_add_flag(hubHost_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (armHost_) {
+        lv_obj_add_flag(armHost_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (pickHost_) {
+        lv_obj_add_flag(pickHost_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (saveBtn_) {
+        lv_obj_add_flag(saveBtn_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (sideHost_) {
+        lv_obj_clear_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void showPick(bool drain) {
@@ -246,17 +281,26 @@ void showPick(bool drain) {
     if (armHost_) {
         lv_obj_add_flag(armHost_, LV_OBJ_FLAG_HIDDEN);
     }
+    if (sideHost_) {
+        lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
+    }
     if (pickHost_) {
         lv_obj_clear_flag(pickHost_, LV_OBJ_FLAG_HIDDEN);
     }
     if (saveBtn_) {
         lv_obj_clear_flag(saveBtn_, LV_OBJ_FLAG_HIDDEN);
     }
+    sideDrain_ = drain;
     stylePickRows();
 }
 
 void onBack(lv_event_t *) {
-    if (picking_ || arming_) {
+    if (picking_) {
+        showSide(sideDrain_);
+        Screens::refreshControleDilution(nullptr);
+        return;
+    }
+    if (arming_ || inside_) {
         showHub();
         Screens::refreshControleDilution(nullptr);
         return;
@@ -275,9 +319,17 @@ void onArm(lv_event_t *e) {
     Screens::refreshControleDilution(nullptr);
 }
 
-void onDrain(lv_event_t *) { showPick(true); }
+void onDrain(lv_event_t *) {
+    showSide(true);
+    Screens::refreshControleDilution(nullptr);
+}
 
-void onFill(lv_event_t *) { showPick(false); }
+void onFill(lv_event_t *) {
+    showSide(false);
+    Screens::refreshControleDilution(nullptr);
+}
+
+void onPrimary(lv_event_t *) { showPick(sideDrain_); }
 
 void showPickMate(bool drain, int index) {
     picking_ = true;
@@ -296,34 +348,39 @@ void showPickMate(bool drain, int index) {
     if (armHost_) {
         lv_obj_add_flag(armHost_, LV_OBJ_FLAG_HIDDEN);
     }
+    if (sideHost_) {
+        lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
+    }
     if (pickHost_) {
         lv_obj_clear_flag(pickHost_, LV_OBJ_FLAG_HIDDEN);
     }
     if (saveBtn_) {
         lv_obj_clear_flag(saveBtn_, LV_OBJ_FLAG_HIDDEN);
     }
+    sideDrain_ = drain;
     stylePickRows();
 }
 
-void onPlus(lv_event_t *e) {
-    const bool drain = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e)) != 0;
-    const int n = ReservoirConfig::dilutionExtraCount(drain);
+void onPlus(lv_event_t *) {
+    const int primary = sideDrain_ ? ReservoirConfig::dilutionDrainRelay()
+                                   : ReservoirConfig::dilutionFillRelay();
+    if (primary < 0) {
+        showPick(sideDrain_);
+        return;
+    }
+    const int n = ReservoirConfig::dilutionExtraCount(sideDrain_);
     if (n >= 3) {
         return;
     }
-    const int primary = drain ? ReservoirConfig::dilutionDrainRelay()
-                              : ReservoirConfig::dilutionFillRelay();
-    if (primary < 0) {
-        return;
-    }
-    showPickMate(drain, n);
+    showPickMate(sideDrain_, n);
 }
 
 void onMate(lv_event_t *e) {
-    const uintptr_t packed = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
-    const bool drain = (packed & 0x10) != 0;
-    const int index = static_cast<int>(packed & 0x0f);
-    showPickMate(drain, index);
+    const int index = static_cast<int>(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e)));
+    if (index < 0 || index > 2) {
+        return;
+    }
+    showPickMate(sideDrain_, index);
 }
 
 void onPick(lv_event_t *e) {
@@ -370,7 +427,7 @@ void onSave(lv_event_t *) {
     }
     ReservoirConfig::setDilutionExtras(drainX, fillX);
     push(ReservoirConfig::dilutionAuto(), mac, drainR, fillR);
-    showHub();
+    showSide(sideDrain_);
     Screens::refreshControleDilution(nullptr);
 }
 
@@ -396,21 +453,39 @@ lv_obj_t *Screens::createControleDilution(lv_obj_t *parent) {
     lv_obj_set_style_pad_bottom(hubHost_, 12, 0);
 
     autoRow_ = UiKit::makeHubMenuRow(hubHost_, Strings::tr(Msg::DilutionAuto), "", onAuto, nullptr);
+    lv_obj_set_pos(autoRow_, 12, 0);
     drainRow_ = UiKit::makeHubMenuRow(hubHost_, Strings::tr(Msg::DilutionDrain), "", onDrain, nullptr);
-    drainPlus_ = UiKit::makeHubMenuRow(hubHost_, "+", "", onPlus,
-                                      reinterpret_cast<void *>(static_cast<uintptr_t>(1)));
-    for (int i = 0; i < 3; ++i) {
-        drainMateRow_[i] = UiKit::makeHubMenuRow(
-            hubHost_, "+", "", onMate,
-            reinterpret_cast<void *>(static_cast<uintptr_t>(0x10 | i)));
-    }
+    lv_obj_set_pos(drainRow_, 12, AppTheme::HUB_ROW_H + 4);
     fillRow_ = UiKit::makeHubMenuRow(hubHost_, Strings::tr(Msg::DilutionFill), "", onFill, nullptr);
-    fillPlus_ = UiKit::makeHubMenuRow(hubHost_, "+", "", onPlus,
-                                     reinterpret_cast<void *>(static_cast<uintptr_t>(0)));
+    lv_obj_set_pos(fillRow_, 12, (AppTheme::HUB_ROW_H + 4) * 2);
+
+    sideHost_ = lv_obj_create(root);
+    lv_obj_remove_style_all(sideHost_);
+    lv_obj_set_size(sideHost_, LCD_H_RES, LCD_V_RES - top);
+    lv_obj_align(sideHost_, LV_ALIGN_TOP_LEFT, 0, top);
+    lv_obj_set_style_bg_opa(sideHost_, LV_OPA_TRANSP, 0);
+    lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(sideHost_, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(sideHost_, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_pad_bottom(sideHost_, 12, 0);
+    lv_obj_add_flag(sideHost_, LV_OBJ_FLAG_HIDDEN);
+
+    sideTitle_ = lv_label_create(sideHost_);
+    lv_obj_set_style_text_font(sideTitle_, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_color(sideTitle_, AppTheme::text(), 0);
+    lv_label_set_text(sideTitle_, "");
+    lv_obj_set_pos(sideTitle_, 12, 0);
+
+    primaryBtn_ = UiKit::makeMenuRow(sideHost_, " ", onPrimary, nullptr);
+    primaryLbl_ = lv_obj_get_child(primaryBtn_, 0);
     for (int i = 0; i < 3; ++i) {
-        fillMateRow_[i] = UiKit::makeHubMenuRow(
-            hubHost_, "+", "", onMate,
-            reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+        extraBtn_[i] = UiKit::makeMenuRow(sideHost_, " ", onMate,
+                                          reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+        extraLbl_[i] = lv_obj_get_child(extraBtn_[i], 0);
+    }
+    plusBtn_ = UiKit::makeMenuRow(sideHost_, "+", onPlus, nullptr);
+    if (lv_obj_t *plusLbl = lv_obj_get_child(plusBtn_, 0)) {
+        lv_obj_set_style_text_font(plusLbl, &lv_font_montserrat_36, 0);
     }
 
     armHost_ = lv_obj_create(root);
@@ -477,70 +552,50 @@ void Screens::refreshControleDilution(lv_obj_t *root) {
     paintHint(drainRow_, hint);
     relayHint(hint, sizeof(hint), mac, ReservoirConfig::dilutionFillRelay());
     paintHint(fillRow_, hint);
-    const int drainN = ReservoirConfig::dilutionExtraCount(true);
-    const int fillN = ReservoirConfig::dilutionExtraCount(false);
+    if (sideTitle_) {
+        lv_label_set_text(sideTitle_, sideDrain_ ? Strings::tr(Msg::DilutionDrain)
+                                                 : Strings::tr(Msg::DilutionFill));
+    }
+    const int primary = sideDrain_ ? ReservoirConfig::dilutionDrainRelay()
+                                   : ReservoirConfig::dilutionFillRelay();
+    const int extraN = ReservoirConfig::dilutionExtraCount(sideDrain_);
+    const lv_coord_t step = AppTheme::MENU_ROW_H + 4;
+    lv_coord_t y = 28;
+    if (primaryBtn_) {
+        relayHint(hint, sizeof(hint), mac, primary);
+        if (primaryLbl_) {
+            lv_label_set_text(primaryLbl_, hint);
+        }
+        lv_obj_set_pos(primaryBtn_, 12, y);
+        lv_obj_clear_flag(primaryBtn_, LV_OBJ_FLAG_HIDDEN);
+        y += step;
+    }
     for (int i = 0; i < 3; ++i) {
-        if (drainMateRow_[i]) {
-            if (i < drainN) {
-                relayHint(hint, sizeof(hint), mac, ReservoirConfig::dilutionDrainExtra(i));
-                lv_obj_t *title = lv_obj_get_child(drainMateRow_[i], 0);
-                if (title) {
-                    lv_label_set_text(title, hint);
-                }
-                paintHint(drainMateRow_[i], "");
-                lv_obj_clear_flag(drainMateRow_[i], LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_add_flag(drainMateRow_[i], LV_OBJ_FLAG_HIDDEN);
+        if (!extraBtn_[i]) {
+            continue;
+        }
+        if (i < extraN) {
+            const int relay = sideDrain_ ? ReservoirConfig::dilutionDrainExtra(i)
+                                         : ReservoirConfig::dilutionFillExtra(i);
+            relayHint(hint, sizeof(hint), mac, relay);
+            if (extraLbl_[i]) {
+                lv_label_set_text(extraLbl_[i], hint);
             }
-        }
-        if (fillMateRow_[i]) {
-            if (i < fillN) {
-                relayHint(hint, sizeof(hint), mac, ReservoirConfig::dilutionFillExtra(i));
-                lv_obj_t *title = lv_obj_get_child(fillMateRow_[i], 0);
-                if (title) {
-                    lv_label_set_text(title, hint);
-                }
-                paintHint(fillMateRow_[i], "");
-                lv_obj_clear_flag(fillMateRow_[i], LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_add_flag(fillMateRow_[i], LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-    }
-    if (drainPlus_) {
-        if (ReservoirConfig::dilutionDrainRelay() >= 0 && drainN < 3) {
-            lv_obj_clear_flag(drainPlus_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(extraBtn_[i], 12, y);
+            lv_obj_clear_flag(extraBtn_[i], LV_OBJ_FLAG_HIDDEN);
+            y += step;
         } else {
-            lv_obj_add_flag(drainPlus_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(extraBtn_[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
-    if (fillPlus_) {
-        if (ReservoirConfig::dilutionFillRelay() >= 0 && fillN < 3) {
-            lv_obj_clear_flag(fillPlus_, LV_OBJ_FLAG_HIDDEN);
+    if (plusBtn_) {
+        if (extraN < 3) {
+            lv_obj_set_pos(plusBtn_, 12, y);
+            lv_obj_clear_flag(plusBtn_, LV_OBJ_FLAG_HIDDEN);
         } else {
-            lv_obj_add_flag(fillPlus_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(plusBtn_, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    lv_coord_t y = 0;
-    const lv_coord_t hubStep = AppTheme::HUB_ROW_H + 4;
-    auto place = [&](lv_obj_t *row) {
-        if (!row || lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) {
-            return;
-        }
-        lv_obj_set_pos(row, 12, y);
-        y += hubStep;
-    };
-    place(autoRow_);
-    place(drainRow_);
-    for (int i = 0; i < 3; ++i) {
-        place(drainMateRow_[i]);
-    }
-    place(drainPlus_);
-    place(fillRow_);
-    for (int i = 0; i < 3; ++i) {
-        place(fillMateRow_[i]);
-    }
-    place(fillPlus_);
     paintArm();
     for (uint8_t r = 0; r < 8; ++r) {
         if (!optRows_[r + 1]) {

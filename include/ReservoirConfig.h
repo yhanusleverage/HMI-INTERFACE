@@ -36,6 +36,9 @@ float dosingConstEc();
 float dosingConstPh();
 /** Armado global Inactive|Dosing: sin esto Auto no se envía activo al master. */
 bool dosingArmed();
+/** Preferencia AND candado — ON efectivo (paridad web auto_enabled). */
+bool autoEcLive();
+bool autoPhLive();
 /** Cadeado UI de Controle→Auto: solo bloquea edición; no afecta UART. */
 bool autoUiLocked();
 /** Avanzado: capa Consumo EC 24h sobre Auto EC (UART: consumoDiario). */
