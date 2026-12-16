@@ -19,7 +19,7 @@
 
 namespace {
 
-enum class Mode : uint8_t { List, Explain, Edit };
+enum class Mode : uint8_t { List, Explain, Edit, TiparCirc };
 
 constexpr uint8_t kLevelCount = 5;
 constexpr size_t kNameLen = 20;
@@ -123,9 +123,29 @@ OpenMenu openMenu_ = OpenMenu::None;
 void showList();
 void showExplain(int ix);
 void showEdit(int ix);
+void showTiparCirc();
 void reflowEdit();
 void openMenu(OpenMenu kind);
 uint8_t waitCmd(const char *action, uint32_t timeoutMs);
+
+bool hasFnCircRule() {
+    const int n = MasterLink::ruleViewCount();
+    for (int i = 0; i < n; ++i) {
+        const MasterLink::RuleView *r = MasterLink::ruleViewAt(static_cast<uint8_t>(i));
+        if (!r) {
+            continue;
+        }
+        if (MasterLink::ruleViewIsFn(r) &&
+            (strstr(r->id, "recirc") || strstr(r->id, "circulation") ||
+             strcmp(r->id, "fn_recirculacao_continua") == 0)) {
+            return true;
+        }
+        if (MasterLink::ruleViewIsFn(r)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void copyName(char *dst, size_t n, const char *src) {
     if (!dst || n == 0) {
@@ -307,8 +327,37 @@ void explainLine(lv_obj_t *parent, const char *text, bool arrow) {
     lv_obj_set_style_text_align(lb, arrow ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
 }
 
+void paintExplainFn(lv_obj_t *parent, const MasterLink::RuleView *rule) {
+    if (!parent || !rule) {
+        return;
+    }
+    explainLine(parent, "Regla tipada fija", false);
+    explainLine(parent, "Simple: bomba de recirculacion Atlas.", false);
+    if (rule->stepCount > 0 && rule->steps[0][0]) {
+        explainLine(parent, rule->steps[0], false);
+    }
+    if (rule->relays[0] >= 0 && rule->relays[0] <= 7) {
+        char line[96];
+        const char *mac = rule->macs[0][0] ? rule->macs[0] : nullptr;
+        const char *web =
+            MasterLink::relayDisplayName(mac, static_cast<uint8_t>(rule->relays[0]));
+        if (web && web[0]) {
+            snprintf(line, sizeof(line), "Rele: %s (R%d)", web, rule->relays[0] + 1);
+        } else {
+            snprintf(line, sizeof(line), "Rele Atlas R%d", rule->relays[0] + 1);
+        }
+        explainLine(parent, line, false);
+    }
+    explainLine(parent, rule->enabled ? "Estado: activa" : "Estado: parada", false);
+    explainLine(parent, "Engranaje: cambiar tipagem.", true);
+}
+
 void paintExplainSteps(lv_obj_t *parent, const MasterLink::RuleView *rule) {
     if (!parent) {
+        return;
+    }
+    if (MasterLink::ruleViewIsFn(rule)) {
+        paintExplainFn(parent, rule);
         return;
     }
     if (!rule || rule->stepCount == 0) {
@@ -565,7 +614,7 @@ void onMateField(lv_event_t *e) {
 void onBack(lv_event_t *) {
     closeMenu();
     hideKb();
-    if (mode_ == Mode::Edit || mode_ == Mode::Explain) {
+    if (mode_ == Mode::Edit || mode_ == Mode::Explain || mode_ == Mode::TiparCirc) {
         showList();
         return;
     }
@@ -580,13 +629,45 @@ void onRow(lv_event_t *e) {
     showExplain(ix);
 }
 
-void onNew(lv_event_t *) { showEdit(-1); }
+void onNew(lv_event_t *) {
+    /* Sin tipagem de recirculacion: + abre tipar (como web). Con tipagem: regla motor. */
+    if (!hasFnCircRule()) {
+        showTiparCirc();
+        return;
+    }
+    showEdit(-1);
+}
 
 void onGear(lv_event_t *) {
     if (explainIx_ < 0) {
         return;
     }
+    const MasterLink::RuleView *rule =
+        MasterLink::ruleViewAt(static_cast<uint8_t>(explainIx_));
+    if (MasterLink::ruleViewIsFn(rule)) {
+        showTiparCirc();
+        return;
+    }
     showEdit(explainIx_);
+}
+
+void onTiparRelay(lv_event_t *e) {
+    const uintptr_t code = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
+    if (code == 0 || code > 8) {
+        return;
+    }
+    const uint8_t relay = static_cast<uint8_t>(code - 1);
+    atlasMac(draftMac_, sizeof(draftMac_));
+    if (!draftMac_[0]) {
+        return;
+    }
+    MasterLink::clearLastCmdAck();
+    MasterLink::sendCircBind(draftMac_, relay);
+    if (waitCmd("circ_bind", 3000) != 1) {
+        return;
+    }
+    MasterLink::requestRules();
+    showList();
 }
 
 void onToggle(lv_event_t *) {
@@ -627,7 +708,8 @@ void onDelete(lv_event_t *) {
         return;
     }
     confirmAsk_ = ConfirmAsk::Delete;
-    lv_label_set_text(confirmTitle_, "Eliminar esta regla?");
+    lv_label_set_text(confirmTitle_,
+                      MasterLink::ruleViewIsFn(rule) ? "Quitar tipagem?" : "Eliminar esta regla?");
     lv_label_set_text(confirmName_, rule->name);
     lv_obj_clear_flag(confirmHost_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(confirmHost_);
@@ -1295,7 +1377,7 @@ void reflowEdit() {
     placeSave();
 }
 
-void showChrome(bool list, bool explain, bool edit) {
+void showChrome(bool list, bool explain, bool edit, bool tipar = false) {
     if (plusBtn_) {
         if (list) {
             lv_obj_clear_flag(plusBtn_, LV_OBJ_FLAG_HIDDEN);
@@ -1318,7 +1400,7 @@ void showChrome(bool list, bool explain, bool edit) {
         }
     }
     if (explainHost_) {
-        if (explain) {
+        if (explain || tipar) {
             lv_obj_clear_flag(explainHost_, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(explainHost_, LV_OBJ_FLAG_HIDDEN);
@@ -1355,7 +1437,7 @@ void showList() {
     const int n = MasterLink::ruleViewCount();
     if (n <= 0) {
         lv_obj_t *empty = lv_label_create(listHost_);
-        lv_label_set_text(empty, "Sin reglas en el Master.");
+        lv_label_set_text(empty, "Sin reglas. + tipa recirculacion o crea motor.");
         lv_obj_set_width(empty, LCD_H_RES - 48);
         lv_obj_set_style_text_font(empty, &lv_font_montserrat_16, 0);
         lv_obj_set_style_text_color(empty, AppTheme::muted(), 0);
@@ -1368,10 +1450,71 @@ void showList() {
         if (!rule) {
             continue;
         }
+        char hint[48];
+        if (MasterLink::ruleViewIsFn(rule)) {
+            snprintf(hint, sizeof(hint), "tipada · %s", rule->enabled ? "activa" : "parada");
+        } else {
+            snprintf(hint, sizeof(hint), "motor · %s", rule->enabled ? "activa" : "parada");
+        }
         lv_obj_t *row =
-            UiKit::makeHubMenuRow(listHost_, rule->name, rule->enabled ? "activa" : "parada", onRow,
+            UiKit::makeHubMenuRow(listHost_, rule->name, hint, onRow,
                                   reinterpret_cast<void *>(static_cast<uintptr_t>(i + 1)));
         lv_obj_set_width(row, LCD_H_RES - 16);
+    }
+}
+
+void showTiparCirc() {
+    mode_ = Mode::TiparCirc;
+    explainIx_ = -1;
+    editIx_ = -1;
+    deleteArmed_ = false;
+    confirmAsk_ = ConfirmAsk::None;
+    if (confirmHost_) {
+        lv_obj_add_flag(confirmHost_, LV_OBJ_FLAG_HIDDEN);
+    }
+    closeMenu();
+    hideKb();
+    if (titleLbl_) {
+        lv_label_set_text(titleLbl_, "Tipar recirculacion");
+    }
+    showChrome(false, false, false, true);
+    if (!explainHost_) {
+        return;
+    }
+    lv_obj_clean(explainHost_);
+    atlasMac(draftMac_, sizeof(draftMac_));
+
+    lv_obj_t *body = lv_obj_create(explainHost_);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_width(body, lv_pct(100));
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(body, 6, 0);
+    lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(body, LV_DIR_VER);
+
+    explainLine(body, "Elige el rele Atlas de recirculacion continua (como en web).", false);
+    if (!draftMac_[0]) {
+        explainLine(body, "Sin Atlas en catalogo. Conecta un slave y reintenta.", false);
+        return;
+    }
+    char macLine[40];
+    snprintf(macLine, sizeof(macLine), "Atlas %s", draftMac_);
+    explainLine(body, macLine, false);
+
+    for (uint8_t r = 0; r < 8; ++r) {
+        char label[48];
+        const char *web = MasterLink::relayDisplayName(draftMac_, r);
+        if (web && web[0]) {
+            snprintf(label, sizeof(label), "R%d · %s", r + 1, web);
+        } else {
+            snprintf(label, sizeof(label), "Rele %d", r + 1);
+        }
+        lv_obj_t *btn = UiKit::makeSecondaryButton(body, label, LCD_H_RES - 48,
+                                                   AppTheme::TOUCH_MIN_H, nullptr);
+        lv_obj_add_event_cb(btn, onTiparRelay, LV_EVENT_CLICKED,
+                            reinterpret_cast<void *>(static_cast<uintptr_t>(r + 1)));
     }
 }
 
@@ -1557,6 +1700,9 @@ void syncRulesHub() {
     seenName_ = names;
     if (mode_ == Mode::Edit) {
         refreshFields();
+        return;
+    }
+    if (mode_ == Mode::TiparCirc) {
         return;
     }
     if (mode_ == Mode::Explain) {

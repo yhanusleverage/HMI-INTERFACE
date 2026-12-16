@@ -2,6 +2,7 @@
 #define MASTER_LINK_H
 
 #include <stdint.h>
+#include <cstring>
 
 namespace MasterLink {
 void begin();
@@ -120,6 +121,8 @@ void sendRuleCreate(const char *name, const char *mac, uint8_t relay, const char
 void sendRelayRename(const char *mac, uint8_t relay, const char *name);
 /** Actualiza el catálogo en RAM para que Atlas muestre el nombre al volver. */
 void setRelayDisplayName(const char *mac, uint8_t relay, const char *name);
+/** Tipagem recirculação (MAC Atlas + relé 0..7) — Master NVS + fn_*. */
+void sendCircBind(const char *mac, uint8_t relay);
 
 struct RuleView {
     bool used;
@@ -127,6 +130,8 @@ struct RuleView {
     char id[48];
     char name[48];
     char level[32];
+    /** "fn" = tipada fija; "motor" = regla de niveles/motor. */
+    char kind[8];
     char steps[4][64];
     char macs[4][18];
     char untils[4][16];
@@ -141,6 +146,12 @@ struct RuleView {
     bool mateArrive[4][3];
     uint8_t stepCount;
 };
+
+inline bool ruleViewIsFn(const RuleView *rule) {
+    return rule && rule->kind[0] &&
+           (strcmp(rule->kind, "fn") == 0 ||
+            (rule->id[0] == 'f' && rule->id[1] == 'n' && rule->id[2] == '_'));
+}
 
 uint8_t ruleViewCount();
 const RuleView *ruleViewAt(uint8_t index);

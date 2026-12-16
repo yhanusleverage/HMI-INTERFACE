@@ -305,6 +305,14 @@ static void fillRuleView(JsonDocument &doc, MasterLink::RuleView &view) {
     copyField(view.id, sizeof(view.id), doc["id"] | "");
     copyField(view.name, sizeof(view.name), doc["name"] | "");
     copyField(view.level, sizeof(view.level), doc["level"] | "");
+    copyField(view.kind, sizeof(view.kind), doc["kind"] | "");
+    if (!view.kind[0]) {
+        if (view.id[0] == 'f' && view.id[1] == 'n' && view.id[2] == '_') {
+            copyField(view.kind, sizeof(view.kind), "fn");
+        } else {
+            copyField(view.kind, sizeof(view.kind), "motor");
+        }
+    }
     for (uint8_t i = 0; i < 4; ++i) {
         view.relays[i] = -1;
         view.whileOn[i] = true;
@@ -1408,6 +1416,15 @@ void MasterLink::setRelayDisplayName(const char *mac, uint8_t relay, const char 
         ++nameGen_;
         return;
     }
+}
+
+void MasterLink::sendCircBind(const char *mac, uint8_t relay) {
+    JsonDocument doc;
+    doc["t"] = "cmd";
+    doc["action"] = "circ_bind";
+    doc["mac"] = mac ? mac : "";
+    doc["relay"] = relay;
+    emitJson(doc);
 }
 
 void MasterLink::sendRuleCreate(const char *name, const char *mac, uint8_t relay, const char *until,
