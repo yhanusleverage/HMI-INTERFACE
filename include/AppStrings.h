@@ -199,6 +199,10 @@ enum class Msg : uint16_t {
     ArmConfirmOk,
     ArmConfirmCancel,
     ArmToastActive,
+    /** Gate Auto: falta tipagem de recirculação. */
+    AutoNeedCircTyped,
+    /** Gate Auto: tipada pero regla apagada. */
+    AutoNeedCircActive,
     ControleTitle,
     ControleNivelesHint,
     ControleAuto,

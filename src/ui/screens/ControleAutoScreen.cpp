@@ -1,13 +1,16 @@
 #include "Screens.h"
 #include "NavShell.h"
 #include "ReservoirConfig.h"
+#include "MasterLink.h"
 #include "AppStrings.h"
 #include "theme/AppTheme.h"
 #include "theme/UiKit.h"
 #include "BoardPins.h"
 
+#include <Arduino.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
 
@@ -63,7 +66,11 @@ lv_obj_t *armSwitchBtn = nullptr;
 lv_obj_t *armSwitchLbl = nullptr;
 lv_obj_t *armConfirm_ = nullptr;
 lv_obj_t *armToast_ = nullptr;
+lv_obj_t *armToastBar_ = nullptr;
+lv_obj_t *armToastLbl_ = nullptr;
 lv_timer_t *armToastTimer_ = nullptr;
+
+enum class CircGate : uint8_t { Ok = 0, Missing, Inactive };
 
 void hideNumericKb();
 void refreshNums();
@@ -73,7 +80,12 @@ void hideArmConfirm();
 void showArmConfirm();
 void hideArmToast();
 void showArmToast();
+void showGateToast(Msg msg);
 void commitArm(bool armed);
+CircGate circAutoGate();
+bool ensureCircForAuto();
+uint8_t waitCmd(const char *action, uint32_t timeoutMs);
+bool refreshRulesForGate();
 
 float clampf(float v, float lo, float hi) {
     if (v < lo) {
@@ -236,6 +248,9 @@ void onBack(lv_event_t *) {
 
 void onSave(lv_event_t *) {
     if (draft_.uiLocked) {
+        return;
+    }
+    if (draft_.armed && (draft_.autoEc || draft_.autoPh) && !ensureCircForAuto()) {
         return;
     }
     hideNumericKb();
@@ -494,6 +509,9 @@ void onEcOn(lv_event_t *) {
     if (draft_.uiLocked) {
         return;
     }
+    if (draft_.armed && !ensureCircForAuto()) {
+        return;
+    }
     draft_.autoEc = true;
     draftDirty_ = true;
     refreshToggles();
@@ -508,6 +526,9 @@ void onEcOff(lv_event_t *) {
 }
 void onPhOn(lv_event_t *) {
     if (draft_.uiLocked) {
+        return;
+    }
+    if (draft_.armed && !ensureCircForAuto()) {
         return;
     }
     draft_.autoPh = true;
@@ -579,11 +600,115 @@ void showArmToast() {
     if (!armToast_) {
         return;
     }
+    if (armToastLbl_) {
+        lv_label_set_text(armToastLbl_, Strings::tr(Msg::ArmToastActive));
+        lv_label_set_long_mode(armToastLbl_, LV_LABEL_LONG_CLIP);
+    }
     hideArmToast();
+    lv_obj_set_height(armToast_, 56);
+    if (armToastBar_) {
+        lv_obj_set_height(armToastBar_, 56);
+    }
     lv_obj_clear_flag(armToast_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(armToast_);
-    armToastTimer_ = lv_timer_create(onArmToastTimer, 1800, nullptr);
+    armToastTimer_ = lv_timer_create(onArmToastTimer, 2200, nullptr);
     lv_timer_set_repeat_count(armToastTimer_, 1);
+}
+
+void showGateToast(Msg msg) {
+    if (!armToast_) {
+        return;
+    }
+    if (armToastLbl_) {
+        lv_label_set_text(armToastLbl_, Strings::tr(msg));
+        lv_label_set_long_mode(armToastLbl_, LV_LABEL_LONG_WRAP);
+    }
+    hideArmToast();
+    lv_obj_set_height(armToast_, 72);
+    if (armToastBar_) {
+        lv_obj_set_height(armToastBar_, 72);
+    }
+    lv_obj_clear_flag(armToast_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(armToast_);
+    armToastTimer_ = lv_timer_create(onArmToastTimer, 3600, nullptr);
+    lv_timer_set_repeat_count(armToastTimer_, 1);
+}
+
+CircGate circAutoGate() {
+    const int n = MasterLink::ruleViewCount();
+    const MasterLink::RuleView *found = nullptr;
+    for (int i = 0; i < n; ++i) {
+        const MasterLink::RuleView *r = MasterLink::ruleViewAt(static_cast<uint8_t>(i));
+        if (!r || !r->used || !r->id[0]) {
+            continue;
+        }
+        const bool isCirc =
+            strcmp(r->id, "fn_recirculacao_continua") == 0 ||
+            strcmp(r->id, "fn_circulation") == 0 ||
+            (MasterLink::ruleViewIsFn(r) &&
+             (strstr(r->id, "recirc") != nullptr || strstr(r->id, "circulation") != nullptr));
+        if (!isCirc) {
+            continue;
+        }
+        found = r;
+        break;
+    }
+    if (!found) {
+        return CircGate::Missing;
+    }
+    if (!found->enabled) {
+        return CircGate::Inactive;
+    }
+    return CircGate::Ok;
+}
+
+uint8_t waitCmd(const char *action, uint32_t timeoutMs) {
+    const uint32_t t0 = millis();
+    while (static_cast<uint32_t>(millis() - t0) < timeoutMs) {
+        MasterLink::loop();
+        if (MasterLink::lastCmdAckState() != 0 &&
+            strcmp(MasterLink::lastCmdAction(), action) == 0) {
+            return MasterLink::lastCmdAckState();
+        }
+        delay(20);
+    }
+    return 0;
+}
+
+/** Siempre pide rules_req y espera ack (rules_end ya aplicado). Evita toast falso
+ *  con lista UART stale hasta visitar el hub de Reglas. */
+bool refreshRulesForGate() {
+    const uint32_t gen0 = MasterLink::ruleViewGeneration();
+    MasterLink::clearLastCmdAck();
+    MasterLink::requestRules();
+    if (waitCmd("rules_req", 3000) == 1) {
+        return true;
+    }
+    /* Fallback: a veces llega rules_end sin ver ack a tiempo. */
+    const uint32_t t0 = millis();
+    while (static_cast<uint32_t>(millis() - t0) < 800) {
+        MasterLink::loop();
+        if (MasterLink::ruleViewGeneration() != gen0) {
+            return true;
+        }
+        delay(20);
+    }
+    return MasterLink::ruleViewCount() > 0;
+}
+
+bool ensureCircForAuto() {
+    (void)refreshRulesForGate();
+    switch (circAutoGate()) {
+    case CircGate::Ok:
+        return true;
+    case CircGate::Missing:
+        showGateToast(Msg::AutoNeedCircTyped);
+        return false;
+    case CircGate::Inactive:
+        showGateToast(Msg::AutoNeedCircActive);
+        return false;
+    }
+    return false;
 }
 
 void commitArm(bool armed) {
@@ -594,6 +719,9 @@ void commitArm(bool armed) {
 
 void onArmConfirmOk(lv_event_t *) {
     hideArmConfirm();
+    if (!ensureCircForAuto()) {
+        return;
+    }
     commitArm(true);
     showArmToast();
 }
@@ -764,6 +892,8 @@ lv_obj_t *Screens::createControleAuto(lv_obj_t *parent) {
     armSwitchBtn = armSwitchLbl = nullptr;
     armConfirm_ = nullptr;
     armToast_ = nullptr;
+    armToastBar_ = nullptr;
+    armToastLbl_ = nullptr;
     armToastTimer_ = nullptr;
     root_ = nullptr;
     lockRow_ = nullptr;
@@ -976,35 +1106,36 @@ lv_obj_t *Screens::createControleAuto(lv_obj_t *parent) {
     lv_obj_set_size(okBtn, btnW, AppTheme::BTN_PRIMARY_H);
     lv_obj_align(okBtn, LV_ALIGN_BOTTOM_RIGHT, -12, -12);
 
-    /* Toast breve tras confirmar (feedback calmado, no celebración). */
+    /* Toast armado / gate recirculação: borde amarillo + texto más grande. */
     armToast_ = lv_obj_create(root_);
     lv_obj_remove_style_all(armToast_);
-    lv_obj_set_size(armToast_, LCD_H_RES - 40, 44);
+    lv_obj_set_size(armToast_, LCD_H_RES - 40, 56);
     lv_obj_align(armToast_, LV_ALIGN_BOTTOM_MID, 0, -(AppTheme::BTN_PRIMARY_H + 20));
     UiKit::forceOpaqueBg(armToast_, AppTheme::surfaceAlt());
-    lv_obj_set_style_border_width(armToast_, 1, 0);
-    lv_obj_set_style_border_color(armToast_, AppTheme::accent(), 0);
+    lv_obj_set_style_border_width(armToast_, 2, 0);
+    lv_obj_set_style_border_color(armToast_, AppTheme::warn(), 0);
     lv_obj_set_style_radius(armToast_, 0, 0);
     lv_obj_clear_flag(armToast_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(armToast_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(armToast_, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *toastBar = lv_obj_create(armToast_);
-    lv_obj_remove_style_all(toastBar);
-    lv_obj_set_size(toastBar, 4, 44);
-    lv_obj_align(toastBar, LV_ALIGN_LEFT_MID, 0, 0);
-    UiKit::forceOpaqueBg(toastBar, AppTheme::accent());
-    lv_obj_set_style_border_width(toastBar, 0, 0);
+    armToastBar_ = lv_obj_create(armToast_);
+    lv_obj_remove_style_all(armToastBar_);
+    lv_obj_set_size(armToastBar_, 5, 56);
+    lv_obj_align(armToastBar_, LV_ALIGN_LEFT_MID, 0, 0);
+    UiKit::forceOpaqueBg(armToastBar_, AppTheme::warn());
+    lv_obj_set_style_border_width(armToastBar_, 0, 0);
 
-    lv_obj_t *toastLbl = lv_label_create(armToast_);
-    lv_label_set_text(toastLbl, Strings::tr(Msg::ArmToastActive));
-    lv_obj_set_style_text_color(toastLbl, AppTheme::text(), 0);
-    lv_obj_set_style_text_font(toastLbl, &lv_font_montserrat_16, 0);
-    lv_obj_set_width(toastLbl, LCD_H_RES - 72);
-    lv_obj_set_style_text_align(toastLbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(toastLbl, LV_LABEL_LONG_CLIP);
-    lv_obj_align(toastLbl, LV_ALIGN_CENTER, 4, 0);
+    armToastLbl_ = lv_label_create(armToast_);
+    lv_label_set_text(armToastLbl_, Strings::tr(Msg::ArmToastActive));
+    lv_obj_set_style_text_color(armToastLbl_, AppTheme::warn(), 0);
+    lv_obj_set_style_text_font(armToastLbl_, &lv_font_montserrat_16, 0);
+    lv_obj_set_width(armToastLbl_, LCD_H_RES - 72);
+    lv_obj_set_style_text_align(armToastLbl_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(armToastLbl_, LV_LABEL_LONG_CLIP);
+    lv_obj_align(armToastLbl_, LV_ALIGN_CENTER, 4, 0);
 
+    MasterLink::requestRules();
     refreshNums();
     refreshToggles();
     return root_;
